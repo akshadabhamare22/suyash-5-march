@@ -873,7 +873,7 @@ const handleCandidateUpdate = (updatedCandidate) => {
               disabled={loading}
             />
 
-            <FilterBar
+            {/* <FilterBar
               filters={filters}
               onFilterChange={handleFilterChange}
               onApplyFilters={handleApplyFilters}
@@ -899,7 +899,7 @@ const handleCandidateUpdate = (updatedCandidate) => {
                   <RefreshIcon />
                 </IconButton>
               </span>
-            </Tooltip>
+            </Tooltip> */}
           </Stack>
 
           {/* Action Buttons */}

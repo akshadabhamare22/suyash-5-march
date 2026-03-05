@@ -130,11 +130,15 @@ const ScheduleInterview = ({ open, onClose, onAdd }) => {
     { value: 'in-person', label: 'In Person', icon: <LocationIcon /> }
   ];
 
-  // Fetch applications from API
+  // Fetch applications from API with status filter
   const fetchApplications = async (search = '', page = 1) => {
     setApplicationsLoading(true);
     try {
       const token = localStorage.getItem('token');
+      
+      // ✅ Filter by status: 'new', 'contacted', 'shortlisted', 'onHold'
+      const statusFilter = ['new', 'contacted', 'shortlisted', 'onHold'];
+      
       const response = await axios.get(`${BASE_URL}/api/candidates`, {
         headers: {
           'Authorization': `Bearer ${token}`
@@ -142,23 +146,61 @@ const ScheduleInterview = ({ open, onClose, onAdd }) => {
         params: {
           page: page,
           limit: 10,
-          search: search
+          search: search,
+          status: statusFilter.join(',') // Send as comma-separated string
         }
       });
 
+      console.log('Applications API Response:', response.data); // Debug log
+
       if (response.data.success) {
         // Adjust based on your actual API response structure for candidates
-        const newData = response.data.data || response.data.data?.candidates || [];
+        let newData = [];
+        let totalPages = 1;
+        
+        if (response.data.data?.candidates) {
+          newData = response.data.data.candidates;
+          totalPages = response.data.data.pagination?.totalPages || 1;
+        } else if (Array.isArray(response.data.data)) {
+          newData = response.data.data;
+          totalPages = response.data.pagination?.totalPages || 1;
+        } else if (response.data.data) {
+          newData = response.data.data;
+        }
+        
+        // Filter on client side as backup (in case API doesn't support status filtering)
+        newData = newData.filter(candidate => {
+          const candidateStatus = (candidate.status || candidate.applicationStatus || '').toLowerCase();
+          return statusFilter.includes(candidateStatus);
+        });
+        
         if (page === 1) {
           setApplications(Array.isArray(newData) ? newData : []);
         } else {
           setApplications(prev => Array.isArray(prev) ? [...prev, ...(Array.isArray(newData) ? newData : [])] : []);
         }
-        setApplicationsTotalPages(response.data.pagination?.totalPages || response.data.data?.pagination?.totalPages || 1);
+        
+        setApplicationsTotalPages(totalPages);
+        
+        console.log(`✅ Fetched ${newData.length} candidates with status: new, contacted, shortlisted, onHold`);
+      } else {
+        console.warn('API returned success: false');
+        setApplications([]);
       }
     } catch (err) {
       console.error('Error fetching applications:', err);
       setApplications([]); // Reset to empty array on error
+      
+      // Show user-friendly error message
+      if (err.response?.status === 401) {
+        setError('Authentication failed. Please log in again.');
+      } else if (err.response?.status === 403) {
+        setError('You do not have permission to view candidates.');
+      } else if (err.response?.status === 404) {
+        setError('Candidates API endpoint not found.');
+      } else {
+        setError('Failed to load candidates. Please try again.');
+      }
     } finally {
       setApplicationsLoading(false);
     }
@@ -495,6 +537,16 @@ const ScheduleInterview = ({ open, onClose, onAdd }) => {
     });
   };
 
+  const getStatusColor = (status) => {
+    const colors = {
+      new: { bg: '#E3F2FD', color: '#1976D2' },
+      contacted: { bg: '#FFF3E0', color: '#E65100' },
+      shortlisted: { bg: '#E8F5E9', color: '#2E7D32' },
+      onHold: { bg: '#F3E5F5', color: '#7B1FA2' }
+    };
+    return colors[status?.toLowerCase()] || { bg: '#F5F5F5', color: '#616161' };
+  };
+
   const renderStepContent = (step) => {
     switch (step) {
       case 0:
@@ -505,6 +557,12 @@ const ScheduleInterview = ({ open, onClose, onAdd }) => {
               <Typography variant="subtitle2" sx={{ color: '#1976D2', mb: 1.5, fontWeight: 600, fontSize: '0.9rem' }}>
                 Select Application
               </Typography>
+
+              {applications.length === 0 && !applicationsLoading && (
+                <Alert severity="info" sx={{ mb: 2, borderRadius: 1 }}>
+                  No candidates available with status: New, Contacted, Shortlisted, or On Hold.
+                </Alert>
+              )}
 
               <Autocomplete
                 size="small"
@@ -564,10 +622,26 @@ const ScheduleInterview = ({ open, onClose, onAdd }) => {
                   const name = option.name || `${option.firstName || ''} ${option.lastName || ''}`.trim() || 'Unknown';
                   const email = option.email || '';
                   const jobTitle = option.jobTitle || option.position || 'Position';
+                  const status = option.status || option.applicationStatus || '';
+                  
                   return (
                     <MenuItem {...props} key={option._id} sx={{ py: 0.5 }}>
-                      <Box>
-                        <Typography variant="body2" fontWeight={500}>{name}</Typography>
+                      <Box sx={{ width: '100%' }}>
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 0.5 }}>
+                          <Typography variant="body2" fontWeight={500}>{name}</Typography>
+                          {status && (
+                            <Chip
+                              label={status}
+                              size="small"
+                              sx={{
+                                backgroundColor: getStatusColor(status).bg,
+                                color: getStatusColor(status).color,
+                                height: 20,
+                                fontSize: '0.7rem'
+                              }}
+                            />
+                          )}
+                        </Box>
                         <Typography variant="caption" color="textSecondary">
                           {jobTitle} • {email}
                         </Typography>
@@ -592,6 +666,19 @@ const ScheduleInterview = ({ open, onClose, onAdd }) => {
                   <Typography variant="caption" color="textSecondary">
                     {formData.applicationId.email} • {formData.applicationId.jobTitle || formData.applicationId.position}
                   </Typography>
+                  {formData.applicationId.status && (
+                    <Chip
+                      label={`Status: ${formData.applicationId.status}`}
+                      size="small"
+                      sx={{
+                        mt: 1,
+                        backgroundColor: getStatusColor(formData.applicationId.status).bg,
+                        color: getStatusColor(formData.applicationId.status).color,
+                        height: 20,
+                        fontSize: '0.7rem'
+                      }}
+                    />
+                  )}
                 </Box>
               )}
             </Paper>
@@ -609,7 +696,7 @@ const ScheduleInterview = ({ open, onClose, onAdd }) => {
 
               <Grid container spacing={1.5}>
                 {/* Interview Round */}
-                <Grid size={{ xs: 12, sm: 6 }}>
+                <Grid item xs={12} sm={6}>
                   <FormControl fullWidth size="small" sx={{ '& .MuiOutlinedInput-root': { borderRadius: 1 } }}>
                     <InputLabel>Interview Round *</InputLabel>
                     <Select
@@ -631,7 +718,7 @@ const ScheduleInterview = ({ open, onClose, onAdd }) => {
                 </Grid>
 
                 {/* Interview Type */}
-                <Grid size={{ xs: 12, sm: 6 }}>
+                <Grid item xs={12} sm={6}>
                   <FormControl fullWidth size="small" sx={{ '& .MuiOutlinedInput-root': { borderRadius: 1 } }}>
                     <InputLabel>Interview Type *</InputLabel>
                     <Select
@@ -658,7 +745,7 @@ const ScheduleInterview = ({ open, onClose, onAdd }) => {
                 </Grid>
 
                 {/* Date & Time */}
-                <Grid size={{ xs: 12, sm: 6 }}>
+                <Grid item xs={12} sm={6}>
                   <TextField
                     fullWidth
                     size="small"
@@ -676,7 +763,7 @@ const ScheduleInterview = ({ open, onClose, onAdd }) => {
                 </Grid>
 
                 {/* Duration */}
-                <Grid size={{ xs: 12, sm: 6 }}>
+                <Grid item xs={12} sm={6}>
                   <TextField
                     fullWidth
                     size="small"
@@ -695,7 +782,7 @@ const ScheduleInterview = ({ open, onClose, onAdd }) => {
 
                 {/* Meeting Link (for video) */}
                 {formData.type === 'video' && (
-                  <Grid size={{ xs: 12 }}>
+                  <Grid item xs={12}>
                     <TextField
                       fullWidth
                       size="small"
@@ -714,7 +801,7 @@ const ScheduleInterview = ({ open, onClose, onAdd }) => {
 
                 {/* Location (for in-person) */}
                 {formData.type === 'in-person' && (
-                  <Grid size={{ xs: 12 }}>
+                  <Grid item xs={12}>
                     <TextField
                       fullWidth
                       size="small"
@@ -893,7 +980,7 @@ const ScheduleInterview = ({ open, onClose, onAdd }) => {
               
               <Grid container spacing={2}>
                 {/* Application Info */}
-                <Grid size={{ xs: 12 }}>
+                <Grid item xs={12}>
                   <Typography variant="caption" sx={{ color: '#666', display: 'block', mb: 1 }}>
                     Candidate Information
                   </Typography>
@@ -906,15 +993,28 @@ const ScheduleInterview = ({ open, onClose, onAdd }) => {
                     <Typography variant="caption" color="textSecondary">
                       {formData.applicationId?.email} • {formData.applicationId?.jobTitle || formData.applicationId?.position}
                     </Typography>
+                    {formData.applicationId?.status && (
+                      <Chip
+                        label={`Status: ${formData.applicationId.status}`}
+                        size="small"
+                        sx={{
+                          mt: 1,
+                          backgroundColor: getStatusColor(formData.applicationId.status).bg,
+                          color: getStatusColor(formData.applicationId.status).color,
+                          height: 20,
+                          fontSize: '0.7rem'
+                        }}
+                      />
+                    )}
                   </Paper>
                 </Grid>
 
-                <Grid size={{ xs: 6 }}>
+                <Grid item xs={6}>
                   <Typography variant="caption" sx={{ color: '#666', display: 'block' }}>Interview Round</Typography>
                   <Typography variant="body2" sx={{ fontWeight: 500 }}>{formData.round || 'Not set'}</Typography>
                 </Grid>
 
-                <Grid size={{ xs: 6 }}>
+                <Grid item xs={6}>
                   <Typography variant="caption" sx={{ color: '#666', display: 'block' }}>Interview Type</Typography>
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                     {interviewTypes.find(t => t.value === formData.type)?.icon}
@@ -924,21 +1024,21 @@ const ScheduleInterview = ({ open, onClose, onAdd }) => {
                   </Box>
                 </Grid>
 
-                <Grid size={{ xs: 6 }}>
+                <Grid item xs={6}>
                   <Typography variant="caption" sx={{ color: '#666', display: 'block' }}>Date & Time</Typography>
                   <Typography variant="body2" sx={{ fontWeight: 500 }}>
                     {formatDateTime(formData.scheduledAt)}
                   </Typography>
                 </Grid>
 
-                <Grid size={{ xs: 6 }}>
+                <Grid item xs={6}>
                   <Typography variant="caption" sx={{ color: '#666', display: 'block' }}>Duration</Typography>
                   <Typography variant="body2" sx={{ fontWeight: 500 }}>{formData.duration} minutes</Typography>
                 </Grid>
 
                 {/* Meeting Link or Location */}
                 {formData.type === 'video' && formData.meetingLink && (
-                  <Grid size={{ xs: 12 }}>
+                  <Grid item xs={12}>
                     <Typography variant="caption" sx={{ color: '#666', display: 'block' }}>Meeting Link</Typography>
                     <Typography variant="body2" sx={{ fontWeight: 500, wordBreak: 'break-all' }}>
                       {formData.meetingLink}
@@ -947,7 +1047,7 @@ const ScheduleInterview = ({ open, onClose, onAdd }) => {
                 )}
 
                 {formData.type === 'in-person' && formData.location && (
-                  <Grid size={{ xs: 12 }}>
+                  <Grid item xs={12}>
                     <Typography variant="caption" sx={{ color: '#666', display: 'block' }}>Location</Typography>
                     <Typography variant="body2" sx={{ fontWeight: 500 }}>{formData.location}</Typography>
                   </Grid>
@@ -955,7 +1055,7 @@ const ScheduleInterview = ({ open, onClose, onAdd }) => {
 
                 {/* Interviewers */}
                 {selectedInterviewers.length > 0 && (
-                  <Grid size={{ xs: 12 }}>
+                  <Grid item xs={12}>
                     <Typography variant="caption" sx={{ color: '#666', display: 'block', mb: 0.5 }}>
                       Interviewers ({selectedInterviewers.length})
                     </Typography>
@@ -975,7 +1075,7 @@ const ScheduleInterview = ({ open, onClose, onAdd }) => {
 
                 {/* Notes */}
                 {formData.notes && (
-                  <Grid size={{ xs: 12 }}>
+                  <Grid item xs={12}>
                     <Typography variant="caption" sx={{ color: '#666', display: 'block', mb: 0.5 }}>Additional Notes</Typography>
                     <Paper sx={{ p: 1.5, backgroundColor: '#F8FAFC', borderRadius: 1 }}>
                       <Typography variant="body2" sx={{ color: '#333' }}>

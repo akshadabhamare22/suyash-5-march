@@ -131,7 +131,7 @@ const FilterBar = ({
 
   return (
     <Box>
-      <Button
+      {/* <Button
         variant="outlined"
         startIcon={
           <Badge 
@@ -159,7 +159,7 @@ const FilterBar = ({
         }}
       >
         Filters
-      </Button>
+      </Button> */}
 
       <Collapse in={open}>
         <Paper sx={{ 
